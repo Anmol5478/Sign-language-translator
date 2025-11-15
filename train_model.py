@@ -2,18 +2,29 @@ import numpy as np
 import os
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score
+from sklearn.metrics import accuracy_score, confusion_matrix, classification_report
 import joblib
 
-# Define gestures
-gestures = [ 'hello', 'namaste']
+DATA_DIR = 'data'
+GESTURES = ['hello', 'namaste','heart','thankyou']   # must match folders in data/
 
-# Load data
 X, y = [], []
-for label, gesture in enumerate(gestures):
-    files = os.listdir(f'data/{gesture}')
+
+for label, gesture in enumerate(GESTURES):
+    gesture_folder = os.path.join(DATA_DIR, gesture)
+    if not os.path.isdir(gesture_folder):
+        print(f"⚠️ Folder not found for gesture '{gesture}', skipping.")
+        continue
+
+    files = [f for f in os.listdir(gesture_folder) if f.endswith('.txt')]
+    if not files:
+        print(f"⚠️ No files found in '{gesture_folder}', skipping.")
+        continue
+
+    print(f"Loading {len(files)} samples for gesture '{gesture}'")
+
     for file in files:
-        filepath = f'data/{gesture}/{file}'
+        filepath = os.path.join(gesture_folder, file)
         landmarks = np.loadtxt(filepath)
         X.append(landmarks)
         y.append(label)
@@ -21,18 +32,48 @@ for label, gesture in enumerate(gestures):
 X = np.array(X)
 y = np.array(y)
 
-# Split data into training and testing sets
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+print(f"Total samples: {len(X)}")
 
-# Train the model
-model = RandomForestClassifier(n_estimators=100, random_state=42)
+if len(X) == 0:
+    raise RuntimeError("No training data found. Please collect data first.")
+
+# Train/test split
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+
+# Train model
+model = RandomForestClassifier(
+    n_estimators=150,
+    random_state=42,
+    n_jobs=-1
+)
 model.fit(X_train, y_train)
 
-# Evaluate the model
+# Evaluate
 y_pred = model.predict(X_test)
 accuracy = accuracy_score(y_test, y_pred)
-print(f"Model Accuracy: {accuracy * 100:.2f}%")
+cm = confusion_matrix(y_test, y_pred)
+cls_report = classification_report(y_test, y_pred, target_names=GESTURES)
 
-# Save the trained model
-joblib.dump(model, 'gesture_model.pkl')
-print("Model saved as 'gesture_model.pkl'")
+print(f"Model Accuracy: {accuracy * 100:.2f}%")
+print("Confusion Matrix:\n", cm)
+print("\nClassification Report:\n", cls_report)
+
+# Save metrics to a text file (nice for report/teacher)
+with open("training_metrics.txt", "w") as f:
+    f.write(f"Accuracy: {accuracy * 100:.2f}%\n\n")
+    f.write("Confusion Matrix:\n")
+    f.write(str(cm) + "\n\n")
+    f.write("Classification Report:\n")
+    f.write(cls_report)
+
+# Save model + labels together
+artifact = {
+    'model': model,
+    'gestures': GESTURES
+}
+
+joblib.dump(artifact, 'gesture_model.pkl')
+print("✅ Model and gesture labels saved as 'gesture_model.pkl'")
+print("✅ Training metrics saved to 'training_metrics.txt'")
